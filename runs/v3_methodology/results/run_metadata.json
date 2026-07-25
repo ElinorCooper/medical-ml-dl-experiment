@@ -1,0 +1,27 @@
+{
+  "version": "v3_methodology",
+  "status": "pre-specified methodology run",
+  "random_state": 42,
+  "test_policy": "Fixed test sets are read only after OOF model, calibration and threshold decisions are locked; they are supplementary confirmation.",
+  "python": "3.11.9",
+  "platform": "Windows-10-10.0.26200-SP0",
+  "numpy": "2.4.3",
+  "pandas": "3.0.2",
+  "scikit_learn": "1.8.0",
+  "xgboost": "3.2.0",
+  "torch": "2.11.0+cu126",
+  "shap": "0.51.0",
+  "cuda_available": true,
+  "cuda_device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "ilpd_outer_repeats": 5,
+  "bootstrap_replicates": 1000,
+  "paired_bootstrap_replicates": 2000,
+  "data_sha256": {
+    "diabetes_train.csv": "ccc3b811082cc1d20f80e7846828338084deb7f6a8e1b775f3e202b5adda3003",
+    "diabetes_test.csv": "88000a69086d0e34c2bef238ca1bcf4e212f84ec2ebbe6b71f80da24759d600c",
+    "ilpd_train.csv": "fda2baff0ab212d39bfa6f04165d6fd51c035799c721619aa12b395ff8aecc73",
+    "ilpd_test.csv": "39b7dea523dc86a6b7ac586a43e8704fa6fc3dbd2cd5b02a974e9867b4b5ecf3"
+  },
+  "run_timestamp": "2026-07-25T00:15:10.253882",
+  "quick": false
+}

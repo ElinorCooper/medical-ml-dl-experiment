@@ -1,0 +1,6 @@
+{
+  "diabetes_selected_by_oof": "XGBoost_weighted",
+  "ilpd_selected_by_nested_oof": "XGBoost",
+  "test_sets_used_for_selection": false,
+  "interpretation": "Use OOF/nested OOF as primary evidence and fixed test sets as supplementary confirmation."
+}

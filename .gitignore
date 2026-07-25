@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+~$*.doc
+~$*.docx
+
+# Raw datasets and archives are kept locally.
+data/
+
+# Generated models, predictions, bootstrap samples, and figures.
+runs/*/results/**
+runs/*/results_smoke/
+*.joblib
+*.pt
+*.pth
+
+# Keep only compact, reproducibility-oriented v3 summaries.
+!runs/v3_methodology/results/run_metadata.json
+!runs/v3_methodology/results/summary/
+!runs/v3_methodology/results/summary/*.csv
+!runs/v3_methodology/results/summary/*.json
+
+# Local course documents and editor/OS files.
+*.doc
+*.docx
+.DS_Store
+Thumbs.db
