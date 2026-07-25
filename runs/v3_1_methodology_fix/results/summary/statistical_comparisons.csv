@@ -1,0 +1,5 @@
+comparison,metric,point_difference,ci_lower_95,ci_upper_95,ci_contains_zero
+XGBoost_unweighted - PyTorchDeepMLP_weighted,roc_auc,0.0014519050887519,0.0005818088514791,0.0023478148639849,False
+XGBoost_unweighted - PyTorchDeepMLP_weighted,average_precision,0.0047438298529234,0.0014192008378219,0.0077520762031326,False
+XGBoost_unweighted - PyTorchDeepMLP_weighted,precision_at_recall90,-0.0001567836773439,-0.0012519548997448,0.0009131984421481,True
+XGBoost_unweighted - PyTorchDeepMLP_weighted,specificity_at_recall90,-0.0011450294272562,-0.0030018783250242,0.0005497840752124,True

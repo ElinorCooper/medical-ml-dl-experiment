@@ -44,6 +44,7 @@ from .v3_statistics import (
     fold_threshold_table,
     paired_bootstrap,
     save_calibration_bundle,
+    stratified_classification_bootstrap_ci,
     stratified_threshold_bootstrap,
 )
 
@@ -56,6 +57,67 @@ def diabetes_target(values, definition):
     if definition == "clear_case_0_vs_2":
         return (values == 2).astype(int)
     raise ValueError(definition)
+
+
+def select_diabetes_model_with_equivalence(
+    decision,
+    precision_tolerance=0.005,
+    ap_tolerance=0.005,
+    brier_tolerance=0.002,
+    target_recall=0.90,
+):
+    """Apply the pre-specified clinical constraint, then prefer a simpler tie."""
+    table = decision.copy()
+    eligible = table[table["recall_sensitivity"] >= target_recall].copy()
+    if eligible.empty:
+        eligible = table.copy()
+        constraint_met = False
+    else:
+        constraint_met = True
+
+    best_precision = float(eligible["precision"].max())
+    equivalent = eligible[
+        eligible["precision"] >= best_precision - precision_tolerance
+    ].copy()
+    best_ap = float(equivalent["average_precision"].max())
+    equivalent = equivalent[
+        equivalent["average_precision"] >= best_ap - ap_tolerance
+    ].copy()
+    best_brier = float(equivalent["brier_score"].min())
+    equivalent = equivalent[
+        equivalent["brier_score"] <= best_brier + brier_tolerance
+    ].copy()
+
+    preference = {
+        "XGBoost_unweighted": 0,
+        "XGBoost_weighted": 1,
+        "LogisticRegression_weighted": 2,
+        "RandomForest_weighted": 3,
+        "PyTorchDeepMLP_weighted": 4,
+    }
+    equivalent["simplicity_priority"] = equivalent["model"].map(
+        preference
+    ).fillna(99)
+    equivalent = equivalent.sort_values(
+        [
+            "simplicity_priority",
+            "average_precision",
+            "brier_score",
+            "threshold_std",
+        ],
+        ascending=[True, False, True, True],
+    )
+    selected = str(equivalent.iloc[0]["model"])
+    return selected, {
+        "target_recall": target_recall,
+        "recall_constraint_met": constraint_met,
+        "precision_tolerance": precision_tolerance,
+        "average_precision_tolerance": ap_tolerance,
+        "brier_tolerance": brier_tolerance,
+        "best_precision": best_precision,
+        "equivalent_candidates": equivalent["model"].tolist(),
+        "selected_model": selected,
+    }
 
 
 def _classical_models():
@@ -310,12 +372,65 @@ def _subgroups(X, y, probability, threshold, model_name):
     return pd.DataFrame(rows)
 
 
+def _subgroup_bootstrap_intervals(
+    X,
+    y,
+    probability,
+    threshold,
+    model_name,
+    n_bootstrap,
+):
+    groups = {
+        "Sex": X["Sex"].map({0.0: "Female", 1.0: "Male"}).fillna("Unknown"),
+        "Age": pd.cut(
+            X["Age"],
+            bins=[0, 5, 9, 13],
+            labels=["Age_1_5", "Age_6_9", "Age_10_13"],
+        ),
+        "BMI": pd.cut(
+            X["BMI"],
+            bins=[-np.inf, 24.9, 29.9, np.inf],
+            labels=["BMI_normal", "BMI_overweight", "BMI_obese"],
+        ),
+        "HighBP": X["HighBP"].map(
+            {0.0: "No_HighBP", 1.0: "HighBP"}
+        ),
+        "Income": pd.cut(
+            X["Income"],
+            bins=[0, 3, 6, 8],
+            labels=["Income_low", "Income_mid", "Income_high"],
+        ),
+    }
+    rows = []
+    y_array = np.asarray(y)
+    probability_array = np.asarray(probability)
+    for variable, labels in groups.items():
+        for level in labels.dropna().unique():
+            mask = np.asarray(labels == level)
+            if mask.sum() == 0 or len(np.unique(y_array[mask])) < 2:
+                continue
+            intervals = stratified_classification_bootstrap_ci(
+                y_array[mask],
+                probability_array[mask],
+                threshold,
+                n_bootstrap=n_bootstrap,
+            )
+            intervals.insert(0, "n", int(mask.sum()))
+            intervals.insert(0, "subgroup_level", str(level))
+            intervals.insert(0, "subgroup_variable", variable)
+            intervals.insert(0, "model", model_name)
+            rows.append(intervals)
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+
+
 def run_primary_diabetes(
     train_path: Path,
     test_path: Path,
     output_dir: Path,
     threshold_bootstrap_n=1000,
     paired_bootstrap_n=2000,
+    selection_policy="legacy",
+    subgroup_bootstrap_n=0,
 ):
     output_dir.mkdir(parents=True, exist_ok=True)
     for subdir in (
@@ -371,6 +486,10 @@ def run_primary_diabetes(
             output_dir / "threshold_stability" / f"{name}_fold_thresholds.csv",
             index=False,
         )
+        row_fold_ap = []
+        for fold in sorted(np.unique(folds)):
+            mask = folds == fold
+            row_fold_ap.append(average_precision_score(y[mask], selected[mask]))
         distribution, summary = stratified_threshold_bootstrap(
             y,
             selected,
@@ -394,6 +513,11 @@ def run_primary_diabetes(
             selected,
         )
         row["calibration_method"] = method
+        row["threshold_std"] = float(
+            fold_table["threshold_recall90"].std(ddof=1)
+        )
+        row["fold_ap_mean"] = float(np.mean(row_fold_ap))
+        row["fold_ap_std"] = float(np.std(row_fold_ap, ddof=1))
         decision_rows.append(row)
         selections[name] = {"calibration_method": method, "threshold": threshold}
 
@@ -405,11 +529,27 @@ def run_primary_diabetes(
         ascending=[False, False, True],
     )
     decision.to_csv(output_dir / "oof_model_selection_metrics.csv", index=False)
-    selected_main = str(decision.iloc[0]["model"])
+    if selection_policy == "equivalence":
+        selected_main, policy_details = select_diabetes_model_with_equivalence(
+            decision
+        )
+    else:
+        selected_main = str(decision.iloc[0]["model"])
+        policy_details = {
+            "selected_model": selected_main,
+            "policy": "legacy_numeric_sort",
+        }
     save_json(
         {
-            "rule": "OOF recall >= 0.90, then precision, AP, Brier, stability and interpretability",
+            "rule": (
+                "OOF recall >= 0.90; apply equivalence tolerances to precision, "
+                "AP and Brier; prefer the simpler probability model within ties"
+                if selection_policy == "equivalence"
+                else "OOF recall >= 0.90, then precision, AP and Brier"
+            ),
             "selected_main_model_by_numeric_rule": selected_main,
+            "selection_policy": selection_policy,
+            "policy_details": policy_details,
             "test_not_used_for_selection": True,
             "model_selections": selections,
         },
@@ -482,7 +622,11 @@ def run_primary_diabetes(
         output_dir / "calibration" / "fixed_test_reliability_curve.png",
     )
 
-    xgb_name = "XGBoost_weighted"
+    xgb_name = (
+        selected_main
+        if selected_main.startswith("XGBoost")
+        else "XGBoost_unweighted"
+    )
     distribution, summary = paired_bootstrap(
         y_test,
         test_probability[xgb_name],
@@ -511,6 +655,20 @@ def run_primary_diabetes(
     subgroup.to_csv(
         output_dir / "subgroup_analysis" / "subgroup_metrics.csv", index=False
     )
+    if subgroup_bootstrap_n:
+        _subgroup_bootstrap_intervals(
+            X_test,
+            y_test,
+            test_probability[selected_main],
+            thresholds[selected_main],
+            selected_main,
+            subgroup_bootstrap_n,
+        ).to_csv(
+            output_dir
+            / "subgroup_analysis"
+            / "subgroup_bootstrap_95ci.csv",
+            index=False,
+        )
 
     xgb_model = final_models[xgb_name]
     xgb_explanations(
