@@ -85,7 +85,40 @@ def probability_metrics(y, probability):
     }
 
 
-def cross_fitted_calibration(y, raw_probability, n_splits=5, seed=SEED):
+def select_calibration_method(
+    metrics,
+    isotonic_min_brier_gain=0.0,
+    isotonic_logloss_tolerance=0.0,
+):
+    """Select raw/sigmoid first; require a material gain before using isotonic."""
+    table = metrics.set_index("method")
+    regular = table.loc[[name for name in ("raw", "sigmoid") if name in table.index]]
+    baseline = str(
+        regular.sort_values(["brier_score", "log_loss"]).index[0]
+    )
+    if "isotonic" not in table.index:
+        return baseline
+    brier_gain = float(
+        table.loc[baseline, "brier_score"] - table.loc["isotonic", "brier_score"]
+    )
+    isotonic_logloss = float(table.loc["isotonic", "log_loss"])
+    baseline_logloss = float(table.loc[baseline, "log_loss"])
+    if (
+        brier_gain >= isotonic_min_brier_gain
+        and isotonic_logloss <= baseline_logloss + isotonic_logloss_tolerance
+    ):
+        return "isotonic"
+    return baseline
+
+
+def cross_fitted_calibration(
+    y,
+    raw_probability,
+    n_splits=5,
+    seed=SEED,
+    isotonic_min_brier_gain=None,
+    isotonic_logloss_tolerance=0.0,
+):
     """在 OOF 概率上再次交叉拟合校准器，避免同样本拟合和评价校准。"""
     y = np.asarray(y, dtype=int)
     raw_probability = np.asarray(raw_probability, dtype=float)
@@ -110,7 +143,14 @@ def cross_fitted_calibration(y, raw_probability, n_splits=5, seed=SEED):
     metrics = pd.DataFrame(rows).sort_values(
         ["brier_score", "log_loss", "method"], ascending=[True, True, True]
     )
-    best_method = str(metrics.iloc[0]["method"])
+    if isotonic_min_brier_gain is None:
+        best_method = str(metrics.iloc[0]["method"])
+    else:
+        best_method = select_calibration_method(
+            metrics,
+            isotonic_min_brier_gain=isotonic_min_brier_gain,
+            isotonic_logloss_tolerance=isotonic_logloss_tolerance,
+        )
     final_calibrator = ProbabilityCalibrator(best_method).fit(raw_probability, y)
     return calibrated, metrics, best_method, final_calibrator
 
@@ -191,6 +231,94 @@ def stratified_threshold_bootstrap(
         "threshold_ci_upper_95": float(frame["threshold"].quantile(0.975)),
     }
     return frame, summary
+
+
+def stratified_classification_bootstrap_ci(
+    y,
+    probability,
+    threshold,
+    n_bootstrap=1000,
+    seed=SEED,
+):
+    """Fast fixed-threshold CI for classification metrics only.
+
+    Within each outcome stratum, bootstrap resampling of a binary prediction is
+    exactly represented by binomial draws from the observed TP and TN rates.
+    This avoids recalculating ranking metrics when subgroup analysis only needs
+    sensitivity, specificity, precision and F1.
+    """
+    y = np.asarray(y, dtype=int)
+    predicted = np.asarray(probability, dtype=float) >= threshold
+    positive_prediction = predicted[y == 1]
+    negative_prediction = predicted[y == 0]
+    n_positive = len(positive_prediction)
+    n_negative = len(negative_prediction)
+    if not n_positive or not n_negative:
+        return pd.DataFrame()
+
+    point_tp = int(positive_prediction.sum())
+    point_tn = int((~negative_prediction).sum())
+    rng = np.random.default_rng(seed)
+    tp = rng.binomial(
+        n_positive,
+        point_tp / n_positive,
+        size=n_bootstrap,
+    )
+    tn = rng.binomial(
+        n_negative,
+        point_tn / n_negative,
+        size=n_bootstrap,
+    )
+    fn = n_positive - tp
+    fp = n_negative - tn
+    recall = tp / n_positive
+    specificity = tn / n_negative
+    precision = np.divide(
+        tp,
+        tp + fp,
+        out=np.zeros(n_bootstrap, dtype=float),
+        where=(tp + fp) > 0,
+    )
+    f1 = np.divide(
+        2 * tp,
+        2 * tp + fp + fn,
+        out=np.zeros(n_bootstrap, dtype=float),
+        where=(2 * tp + fp + fn) > 0,
+    )
+    point = {
+        "recall_sensitivity": point_tp / n_positive,
+        "specificity": point_tn / n_negative,
+        "precision": (
+            point_tp / (point_tp + n_negative - point_tn)
+            if point_tp + n_negative - point_tn
+            else 0.0
+        ),
+        "f1": (
+            2 * point_tp
+            / (2 * point_tp + n_negative - point_tn + n_positive - point_tp)
+            if 2 * point_tp + n_negative - point_tn + n_positive - point_tp
+            else 0.0
+        ),
+    }
+    distributions = {
+        "recall_sensitivity": recall,
+        "specificity": specificity,
+        "precision": precision,
+        "f1": f1,
+    }
+    return pd.DataFrame(
+        [
+            {
+                "metric": metric,
+                "estimate": point[metric],
+                "ci_lower_95": float(np.quantile(values, 0.025)),
+                "ci_upper_95": float(np.quantile(values, 0.975)),
+                "bootstrap_method": "outcome_stratified_binomial_equivalent",
+                "bootstrap_replicates": n_bootstrap,
+            }
+            for metric, values in distributions.items()
+        ]
+    )
 
 
 def paired_bootstrap(
@@ -290,4 +418,3 @@ def save_calibration_bundle(
         ),
         encoding="utf-8",
     )
-

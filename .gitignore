@@ -12,6 +12,7 @@ data/
 # Generated models, predictions, bootstrap samples, and figures.
 runs/*/results/**
 runs/*/results_smoke/
+runs/*/results_interrupted/
 *.joblib
 *.pt
 *.pth
@@ -21,9 +22,14 @@ runs/*/results_smoke/
 !runs/v3_methodology/results/summary/
 !runs/v3_methodology/results/summary/*.csv
 !runs/v3_methodology/results/summary/*.json
+!runs/v3_1_methodology_fix/results/run_metadata.json
+!runs/v3_1_methodology_fix/results/summary/
+!runs/v3_1_methodology_fix/results/summary/*.csv
+!runs/v3_1_methodology_fix/results/summary/*.json
 
 # Local course documents and editor/OS files.
 *.doc
 *.docx
 .DS_Store
 Thumbs.db
+*.log

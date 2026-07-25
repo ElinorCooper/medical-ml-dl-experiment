@@ -1,0 +1,6 @@
+{
+  "diabetes_selected_by_oof": "XGBoost_unweighted",
+  "diabetes_selection_policy": "equivalence",
+  "ilpd_selected_by_strict_outer_cv": "XGBoost",
+  "test_sets_used_for_selection": false
+}

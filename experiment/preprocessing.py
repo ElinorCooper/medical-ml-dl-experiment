@@ -63,7 +63,9 @@ class ILPDPreprocessor(BaseEstimator, TransformerMixin):
         # 三项酶学指标右偏明显：先截断极端高值，再做对数变换。
         for column in self.log_columns:
             result[column] = np.log1p(
-                result[column].clip(lower=0, upper=self.upper_bounds_[column])
+                result[column]
+                .astype(float)
+                .clip(lower=0, upper=float(self.upper_bounds_[column]))
             )
 
         gender = (

@@ -4,13 +4,14 @@
 
 ## 当前版本
 
-`v3_methodology` 是当前完整实验版本。糖尿病主任务定义为确诊糖尿病（标签 2）对非确诊（标签 0 和 1）；ILPD 以肝病患者为阳性类。
+`v3_1_methodology_fix` 是当前方法学修正版。糖尿病主任务定义为确诊糖尿病（标签 2）对非确诊（标签 0 和 1）；ILPD 以肝病患者为阳性类。
 
 | 版本 | 定位 | 糖尿病标签 | 深度学习 |
 |---|---|---|---|
 | `v1_baseline` | 历史基线 | `0 vs 1+2` | sklearn MLP |
 | `v2_final` | 第一版正式实验 | `2 vs 0+1` | PyTorch Deep MLP |
 | `v3_methodology` | 方法学增强版 | `2 vs 0+1`，含 OOF、校准和统计推断 | PyTorch OOF 与多随机种子 |
+| `v3_1_methodology_fix` | 严格阈值迁移修正版 | `2 vs 0+1`，含等效性模型选择规则 | PyTorch OOF 与多随机种子 |
 
 ## 工程结构
 
@@ -22,6 +23,7 @@ ml&dl/
 ├── run_v1_baseline.py
 ├── run_v2_final.py
 ├── run_v3_methodology.py
+├── run_v3_1_methodology_fix.py
 ├── requirements.txt
 └── README.md
 ```
@@ -33,11 +35,11 @@ ml&dl/
 ```powershell
 cd "D:\ml&dl"
 pip install -r requirements.txt
-python run_v3_methodology.py
+python run_v3_1_methodology_fix.py
 ```
 
 运行入口应从项目根目录启动，以保证可以导入共享的 `experiment` 包。每个版本默认写入独立的 `runs/<version>/` 目录，不会互相覆盖。
 
 ## 方法学注意事项
 
-v3 的 ILPD 重复嵌套交叉验证已经提供稳定的无阈值性能估计。计划中的 v3.1 将进一步把工作阈值的选择严格限制在每个外层训练集内部，以消除外层验证折阈值指标的轻微乐观偏差。
+v3.1 将 ILPD 的调参、校准和工作阈值选择全部限制在每个外层训练集内部，再把锁定阈值迁移到未见的外层验证折。糖尿病模型选择使用预先定义的等效容差，避免由无实际意义的微小数值差异决定主模型。
